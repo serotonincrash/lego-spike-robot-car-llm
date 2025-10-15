@@ -7,45 +7,49 @@ Copy and paste this entire file into a single Python project in the SPIKE app.
 
 # LEGO SPIKE imports - correct component names for 2025
 import motor
-from hub import port
-import color_sensor
 import distance_sensor
-import light_matrix
-import speaker
-import runloop
+import color_sensor
+import color
+from hub import port, light_matrix, sound
 import time
+import runloop
 
 # Configuration Settings
 class RobotConfig:
     """Configuration class for robot hardware and behavior settings."""
 
     # Motor ports
-    LEFT_MOTOR_PORT = 'E'   # Left wheel motor
-    RIGHT_MOTOR_PORT = 'F'  # Right wheel motor
+    LEFT_MOTOR_PORT = 'E'# Left wheel motor
+    RIGHT_MOTOR_PORT = 'F'# Right wheel motor
+
+    # Motor orientation settings
+    # Set to True if motors are mounted facing opposite directions (common in differential drive)
+    # Set to False if motors are mounted facing the same direction
+    MOTORS_OPPOSED = False
 
     # Sensor ports
-    FRONT_DISTANCE_PORT = 'A'  # Front-facing distance sensor
+    FRONT_DISTANCE_PORT = 'A'# Front-facing distance sensor
     COLOR_SENSOR_PORT = 'B'    # Color sensor for line following
 
     # Movement settings
-    DEFAULT_SPEED = 50         # Default speed percentage (0-100)
-    TURN_SPEED = 30           # Speed for turning maneuvers
+    DEFAULT_SPEED = 50        # Default speed percentage (0-100)
+    TURN_SPEED = 30        # Speed for turning maneuvers
 
     # Physical dimensions (adjust based on your car)
-    WHEEL_CIRCUMFERENCE = 17.6  # Circumference of wheels in cm
-    WHEELBASE_WIDTH = 12.0     # Distance between wheels in cm
+    WHEEL_CIRCUMFERENCE = 17.6# Circumference of wheels in cm
+    WHEELBASE_WIDTH = 12.0    # Distance between wheels in cm
 
     # Sensor thresholds
-    OBSTACLE_THRESHOLD = 25     # Distance in cm to consider obstacle
+    OBSTACLE_THRESHOLD = 250# Distance in mm to consider obstacle (25cm)
     LINE_THRESHOLD = 40        # Light threshold for line detection
-    OFF_TRACK_THRESHOLD = 85   # Light threshold to detect off-track
+    OFF_TRACK_THRESHOLD = 85# Light threshold to detect off-track
 
     # Program settings
-    MAIN_LOOP_DELAY = 0.1      # Delay between main loop iterations (seconds)
-    MAX_RUN_TIME = 60          # Maximum run time in seconds
+    MAIN_LOOP_DELAY = 0.1    # Delay between main loop iterations (seconds)
+    MAX_RUN_TIME = 60        # Maximum run time in seconds
 
     # Debug settings
-    DEBUG_MODE = True          # Enable debug output
+    DEBUG_MODE = True        # Enable debug output
     SHOW_BATTERY_STARTUP = True
 
 # Drive Train Module
@@ -63,19 +67,20 @@ class DriveTrain:
         elif config.LEFT_MOTOR_PORT == 'F':
             self.left_motor_port = port.F
         else:
-            self.left_motor_port = port.E  # default
+            self.left_motor_port = port.E# default
 
         if config.RIGHT_MOTOR_PORT == 'F':
             self.right_motor_port = port.F
         elif config.RIGHT_MOTOR_PORT == 'E':
             self.right_motor_port = port.E
         else:
-            self.right_motor_port = port.F  # default
+            self.right_motor_port = port.F# default
 
         # Movement settings
         self.default_speed = config.DEFAULT_SPEED
         self.wheel_circumference = config.WHEEL_CIRCUMFERENCE
         self.wheelbase_width = config.WHEELBASE_WIDTH
+        self.motors_opposed = config.MOTORS_OPPOSED
 
     async def move_forward(self, speed=None, distance=None):
         """
@@ -90,14 +95,27 @@ class DriveTrain:
 
         if distance:
             rotations = distance / self.wheel_circumference
-            degrees = rotations * 360
-            # Run both motors simultaneously
-            await motor.run_for_degrees(self.left_motor_port, degrees, speed * 7.2)  # Convert percentage to deg/s
-            await motor.run_for_degrees(self.right_motor_port, degrees, speed * 7.2)
+            degree = int(rotations * 360)
+            # Run both motors simultaneously with speed in deg/s
+            motor_speed = speed * 10 # Convert percentage to reasonable deg/s (0-1000)
+            # Determine right motor direction based on motor orientation
+            # Since robot moves backward with current logic, reverse it
+            right_motor_speed = motor_speed if self.motors_opposed else -motor_speed
+            # Start both motors simultaneously (without await to run concurrently)
+            motor.run_for_degrees(self.left_motor_port, degree, motor_speed)
+            motor.run_for_degrees(self.right_motor_port, degree, right_motor_speed)
+            # Wait for motors to complete by calculating expected time
+            # Time = degrees / speed * 1000 (to convert seconds to milliseconds)
+            expected_time_ms = int((degree / motor_speed) * 1000) if motor_speed != 0 else 1000
+            await runloop.sleep_ms(expected_time_ms + 100)# Add small buffer
         else:
-            # Start motors indefinitely
-            motor.run(self.left_motor_port, speed * 7.2)
-            motor.run(self.right_motor_port, speed * 7.2)
+            # Start motors indefinitely with speed in deg/s
+            motor_speed = speed * 10
+            # Determine right motor direction based on motor orientation
+            # Since robot moves backward with current logic, reverse it
+            right_motor_speed = motor_speed if self.motors_opposed else -motor_speed
+            motor.run(self.left_motor_port, motor_speed)
+            motor.run(self.right_motor_port, right_motor_speed)
 
     async def move_backward(self, speed=None, distance=None):
         """
@@ -112,14 +130,26 @@ class DriveTrain:
 
         if distance:
             rotations = distance / self.wheel_circumference
-            degrees = rotations * 360
-            # Run both motors backward
-            await motor.run_for_degrees(self.left_motor_port, degrees, -speed * 7.2)
-            await motor.run_for_degrees(self.right_motor_port, degrees, -speed * 7.2)
+            degrees = int(rotations * 360)
+            # Run both motors backward with speed in deg/s
+            motor_speed = speed * 10
+            # Determine motor directions for backward movement (reverse of forward logic)
+            left_motor_speed = -motor_speed
+            right_motor_speed = -motor_speed if self.motors_opposed else motor_speed
+            # Start both motors simultaneously (without await to run concurrently)
+            motor.run_for_degrees(self.left_motor_port, degrees, left_motor_speed)
+            motor.run_for_degrees(self.right_motor_port, degrees, right_motor_speed)
+            # Wait for motors to complete by calculating expected time
+            expected_time_ms = int((degrees / motor_speed) * 1000) if motor_speed != 0 else 1000
+            await runloop.sleep_ms(expected_time_ms + 100)# Add small buffer
         else:
-            # Start motors backward indefinitely
-            motor.run(self.left_motor_port, -speed * 7.2)
-            motor.run(self.right_motor_port, -speed * 7.2)
+            # Start motors backward indefinitely with speed in deg/s
+            motor_speed = speed * 10
+            # Determine motor directions for backward movement (reverse of forward logic)
+            left_motor_speed = -motor_speed
+            right_motor_speed = -motor_speed if self.motors_opposed else motor_speed
+            motor.run(self.left_motor_port, left_motor_speed)
+            motor.run(self.right_motor_port, right_motor_speed)
 
     async def turn(self, angle, speed=None):
         """
@@ -135,14 +165,16 @@ class DriveTrain:
         # Calculate wheel rotations needed for the turn
         turn_distance = (abs(angle) / 360) * 3.14159 * self.wheelbase_width
         rotations = turn_distance / self.wheel_circumference
-        degrees = rotations * 360
+        degrees = int(rotations * 360)
 
-        if angle > 0:  # Right turn
-            await motor.run_for_degrees(self.left_motor_port, degrees, speed * 7.2)
-            await motor.run_for_degrees(self.right_motor_port, degrees, -speed * 7.2)
-        else:  # Left turn
-            await motor.run_for_degrees(self.left_motor_port, degrees, -speed * 7.2)
-            await motor.run_for_degrees(self.right_motor_port, degrees, speed * 7.2)
+        if angle > 0:# Right turn
+            motor_speed = speed * 10
+            await motor.run_for_degrees(self.left_motor_port, degrees, motor_speed)
+            await motor.run_for_degrees(self.right_motor_port, degrees, -motor_speed)
+        else:# Left turn
+            motor_speed = speed * 10
+            await motor.run_for_degrees(self.left_motor_port, degrees, -motor_speed)
+            await motor.run_for_degrees(self.right_motor_port, degrees, motor_speed)
 
     async def pivot_turn(self, angle, speed=None):
         """
@@ -160,10 +192,12 @@ class DriveTrain:
         rotations = turn_distance / self.wheel_circumference
         degrees = rotations * 360
 
-        if angle > 0:  # Pivot right (left wheel moves)
-            await motor.run_for_degrees(self.left_motor_port, degrees, speed * 7.2)
-        else:  # Pivot left (right wheel moves)
-            await motor.run_for_degrees(self.right_motor_port, degrees, speed * 7.2)
+        if angle > 0:# Pivot right (left wheel moves)
+            motor_speed = speed * 10
+            await motor.run_for_degrees(self.left_motor_port, degrees, motor_speed)
+        else:# Pivot left (right wheel moves)
+            motor_speed = speed * 10
+            await motor.run_for_degrees(self.right_motor_port, degrees, motor_speed)
 
     def stop(self):
         """Stop all drive motors."""
@@ -199,49 +233,50 @@ class CarSensors:
         elif config.FRONT_DISTANCE_PORT == 'B':
             self.front_distance_port = port.B
         else:
-            self.front_distance_port = port.A  # default
+            self.front_distance_port = port.A# default
 
         if config.COLOR_SENSOR_PORT == 'B':
             self.color_sensor_port = port.B
         elif config.COLOR_SENSOR_PORT == 'A':
             self.color_sensor_port = port.A
         else:
-            self.color_sensor_port = port.B  # default
+            self.color_sensor_port = port.B # default
 
     def get_front_distance(self):
         """
         Get distance reading from front distance sensor.
 
         Returns:
-            float: Distance in cm, or None if no sensor
+            float: Distance in mm, or None if no sensor
         """
         try:
-            return distance_sensor.get(self.front_distance_port)
+            return distance_sensor.distance(self.front_distance_port)
         except:
             return None
 
-    def is_obstacle_ahead(self, threshold_cm=30):
+    def is_obstacle_ahead(self, threshold_mm=250):
         """
         Check if there's an obstacle ahead.
 
         Args:
-            threshold_cm (float): Distance threshold in cm
+            threshold_mm (float): Distance threshold in mm
 
         Returns:
             bool: True if obstacle detected, False otherwise
         """
         distance = self.get_front_distance()
-        return distance is not None and distance < threshold_cm
+        
+        return distance is not None and distance < threshold_mm
 
     def get_line_color(self):
         """
         Get color reading from color sensor (for line following).
 
         Returns:
-            str: Color name ('black', 'white', etc.), or None if no sensor
+            int: Color value, or None if no sensor
         """
         try:
-            return color_sensor.get_color(self.color_sensor_port)
+            return color_sensor.color(self.color_sensor_port)
         except:
             return None
 
@@ -253,7 +288,7 @@ class CarSensors:
             int: Light intensity (0-100), where black lines give lower values
         """
         try:
-            return color_sensor.get_reflected_light(self.color_sensor_port)
+            return color_sensor.reflection(self.color_sensor_port)
         except:
             return None
 
@@ -285,16 +320,11 @@ class CarSensors:
 
 # Display Module
 class DisplayManager:
-    def __init__(self, hub):
+    def __init__(self):
         """
         Initialize display manager.
-
-        Args:
-            hub: PrimeHub object
         """
-        self.hub = hub
         self.light_matrix = light_matrix
-        self.speaker = speaker
 
     def show_message(self, message, duration=2):
         """
@@ -304,9 +334,10 @@ class DisplayManager:
             message (str): Message to display
             duration (int): Duration in seconds to show message
         """
-        light_matrix.show_message(message)
+        # Note: write() is awaitable, but we'll call it without await for simplicity
+        await light_matrix.write(message)
         if duration > 0:
-            time.sleep(duration)
+            time.sleep_ms(int(duration * 1000))
 
     def show_image(self, image_name):
         """
@@ -315,7 +346,7 @@ class DisplayManager:
         Args:
             image_name (str): Name of the image to show
         """
-        self.light_matrix.show_image(image_name)
+        light_matrix.show_image(image_name)
 
     def set_pixel(self, x, y, brightness=100):
         """
@@ -330,7 +361,7 @@ class DisplayManager:
 
     def clear_display(self):
         """Clear the display."""
-        self.light_matrix.off()
+        light_matrix.off()
 
     def play_sound(self, sound_name):
         """
@@ -339,22 +370,17 @@ class DisplayManager:
         Args:
             sound_name (str): Name of the sound to play
         """
-        speaker.play_sound(sound_name)
-
-    def beep(self, frequency=440, duration=0.1):
-        """
-        Play a beep sound.
-
-        Args:
-            frequency (int): Frequency in Hz
-            duration (float): Duration in seconds
-        """
-        speaker.beep(frequency, duration)
-
-    def show_battery_level(self):
-        """Display current battery level."""
-        battery_level = self.hub.battery.capacity_left()
-        self.show_message("Battery: " + str(battery_level) + "%")
+        # Use beep for simple sound effects
+        if sound_name == 'Start':
+            sound.beep(880, 200)# High pitch beep for start
+        elif sound_name == 'Collision':
+            sound.beep(220, 500)# Low pitch beep for collision
+        elif sound_name == 'Tada':
+            sound.beep(523, 150)# Medium-high pitch for success
+        elif sound_name == 'Error':
+            sound.beep(110, 1000)# Very low pitch for error
+        else:
+            sound.beep(440, 300)# Default beep
 
     def show_arrow(self, direction):
         """
@@ -403,26 +429,24 @@ class DisplayManager:
 class Robot:
     def __init__(self):
         """Initialize the robot with all components."""
-        self.hub = hub
         self.config = RobotConfig()
 
         # Initialize robot components
         self.drive = DriveTrain(self.config)
         self.sensors = CarSensors(self.config)
-        self.display = DisplayManager(self.hub)
+        self.display = DisplayManager()
 
         # Display startup message
         self.display.show_message("Robot Ready!", 2)
 
         # Show battery level if enabled
-        if self.config.SHOW_BATTERY_STARTUP:
-            self.display.show_battery_level()
+        # if self.config.SHOW_BATTERY_STARTUP:
+        #    self.display.show_battery_level()
 
     async def run_main_program(self):
         """Main robot program logic with obstacle avoidance."""
         try:
             self.display.show_message("Starting...", 1)
-            self.display.play_sound('Start')
 
             # Example main loop with obstacle avoidance
             start_time = time.ticks_ms()
@@ -432,57 +456,51 @@ class Robot:
                 # Read sensors
                 distance = self.sensors.get_front_distance()
 
-                if self.config.DEBUG_MODE:
-                    dist_value = int(distance) if distance else 0
-                    self.display.show_message("Dist: " + str(dist_value), 0.5)
-
+                # Move forward short distance
+                await self.drive.move_forward(speed=30, distance=10)
                 # Obstacle avoidance logic
                 if self.sensors.is_obstacle_ahead(self.config.OBSTACLE_THRESHOLD):
-                    self.display.show_arrow('left')
+                    self.display.show_arrow('right')
                     self.display.play_sound('Collision')
 
                     # Stop and turn to avoid obstacle
                     self.drive.stop()
-                    time.sleep(0.2)
+                    time.sleep_ms(200)
 
-                    # Turn right 90 degrees
+                    # Turn right 45 degrees (gentler turn)
                     await self.drive.turn(90, self.config.TURN_SPEED)
-                    time.sleep(0.5)
+                    time.sleep_ms(300)
+                    self.display.show_message("turned")
+                    # Move forward past the obstacle
+                    await self.drive.move_forward(speed=30, distance=50)
+                    time.sleep_ms(1000)
 
-                    # Move forward a bit
-                    await self.drive.move_forward(40, distance=15)
-                    time.sleep(0.5)
-
-                    # Turn left 90 degrees to get back on track
+                    # Turn left 45 degrees to get back on original course
                     await self.drive.turn(-90, self.config.TURN_SPEED)
-                    time.sleep(0.5)
+                    time.sleep_ms(300)
                 else:
-                    # No obstacle, move forward straight
+                # No obstacle, move forward in short bursts
                     self.display.show_arrow('up')
-                    # Move forward for a short distance, then continue checking
-                    await self.drive.move_forward(self.config.DEFAULT_SPEED, distance=5)
+                    await self.drive.move_forward(self.config.DEFAULT_SPEED, distance=50)
 
-                time.sleep(self.config.MAIN_LOOP_DELAY)
+                time.sleep_ms(int(self.config.MAIN_LOOP_DELAY * 1000))
 
             # Stop all motors
             self.drive.stop()
             self.display.show_message("Done!", 2)
-            self.display.play_sound('Tada')
-
         except Exception as e:
             self.display.show_message("Error!", 2)
-            self.display.play_sound('Error')
             self.drive.stop()
             raise e
 
-    def run_line_following_demo(self):
+    async def run_line_following_demo(self):
         """Demo program for line following (if you have a line track)."""
         try:
             self.display.show_message("Line Follow", 2)
-            self.display.play_sound('Start')
 
-            program_timer = timer()
-            while program_timer.now() < self.config.MAX_RUN_TIME:
+            start_time = time.ticks_ms()
+            max_time_ms = self.config.MAX_RUN_TIME * 1000
+            while time.ticks_diff(time.ticks_ms(), start_time) < max_time_ms:
                 light_value = self.sensors.get_reflected_light()
 
                 if light_value is None:
@@ -492,25 +510,24 @@ class Robot:
                 # Simple line following logic
                 if self.sensors.is_on_line(self.config.LINE_THRESHOLD):
                     # On the line, go straight
-                    self.drive.move_forward(30)
-                    self.display.set_pixel(2, 2, 100)  # Center pixel
+
+                    self.display.set_pixel(2, 2, 100)# Center pixel
                 elif self.sensors.is_off_track(self.config.OFF_TRACK_THRESHOLD):
                     # Way off track, stop and turn
                     self.drive.stop()
                     self.display.set_pixel(2, 2, 0)
-                    self.drive.turn(45, 20)
+                    await self.drive.turn(45, 20)
                 else:
                     # Slightly off line, correct course
-                    self.drive.pivot_turn(15, 25)
+                    await self.drive.pivot_turn(15, 25)
 
-                wait_for_seconds(0.1)
+                time.sleep_ms(100)
 
             self.drive.stop()
             self.display.show_message("Done!", 2)
 
         except Exception as e:
             self.display.show_message("Error!", 2)
-            self.display.play_sound('Error')
             self.drive.stop()
             raise e
 
@@ -521,7 +538,7 @@ async def main():
 
     # Choose which program to run:
     await robot.run_main_program()        # Obstacle avoidance
-    # await robot.run_line_following_demo()   # Line following (uncomment to use)
+    # await robot.run_line_following_demo()# Line following (uncomment to use)
 
     # For testing individual components:
     # await robot.drive.move_forward(50, distance=20)

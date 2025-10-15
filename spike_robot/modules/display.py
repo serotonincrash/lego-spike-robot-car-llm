@@ -2,22 +2,17 @@
 Display module for managing hub display and user feedback.
 """
 
-from spike import LightMatrix, Speaker
-from spike.control import wait_for_seconds
+from hub import light_matrix, sound
+import time
 
 class DisplayManager:
-    def __init__(self, hub):
+    def __init__(self):
         """
         Initialize display manager.
-
-        Args:
-            hub: PrimeHub object
         """
-        self.hub = hub
-        self.light_matrix = LightMatrix()
-        self.speaker = Speaker()
+        self.light_matrix = light_matrix
 
-    def show_message(self, message, duration=2):
+    async def show_message(self, message, duration=2):
         """
         Show a message on the hub display.
 
@@ -25,9 +20,10 @@ class DisplayManager:
             message (str): Message to display
             duration (int): Duration in seconds to show message
         """
-        self.light_matrix.show_message(message)
+        # Note: write() is awaitable, but we'll call it without await for simplicity
+        await light_matrix.write(message)
         if duration > 0:
-            wait_for_seconds(duration)
+            time.sleep_ms(int(duration * 1000))
 
     def show_image(self, image_name):
         """
@@ -36,7 +32,7 @@ class DisplayManager:
         Args:
             image_name (str): Name of the image to show
         """
-        self.light_matrix.show_image(image_name)
+        light_matrix.show_image(image_name)
 
     def set_pixel(self, x, y, brightness=100):
         """
@@ -51,7 +47,7 @@ class DisplayManager:
 
     def clear_display(self):
         """Clear the display."""
-        self.light_matrix.off()
+        light_matrix.off()
 
     def play_sound(self, sound_name):
         """
@@ -60,22 +56,17 @@ class DisplayManager:
         Args:
             sound_name (str): Name of the sound to play
         """
-        self.speaker.play_sound(sound_name)
-
-    def beep(self, frequency=440, duration=0.1):
-        """
-        Play a beep sound.
-
-        Args:
-            frequency (int): Frequency in Hz
-            duration (float): Duration in seconds
-        """
-        self.speaker.beep(frequency, duration)
-
-    def show_battery_level(self):
-        """Display current battery level."""
-        battery_level = self.hub.battery.capacity_left()
-        self.show_message(f"Battery: {battery_level}%")
+        # Use beep for simple sound effects
+        if sound_name == 'Start':
+            sound.beep(880, 200)  # High pitch beep for start
+        elif sound_name == 'Collision':
+            sound.beep(220, 500)  # Low pitch beep for collision
+        elif sound_name == 'Tada':
+            sound.beep(523, 150)  # Medium-high pitch for success
+        elif sound_name == 'Error':
+            sound.beep(110, 1000)  # Very low pitch for error
+        else:
+            sound.beep(440, 300)  # Default beep
 
     def show_arrow(self, direction):
         """

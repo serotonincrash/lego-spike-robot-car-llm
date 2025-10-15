@@ -2,8 +2,9 @@
 Sensors module for car project - essential sensors for vehicle operation.
 """
 
-from spike import ColorSensor, DistanceSensor, UltrasonicSensor
-from spike.control import wait_for_seconds
+import distance_sensor
+import color_sensor
+from hub import port
 
 class CarSensors:
     def __init__(self, config):
@@ -18,58 +19,58 @@ class CarSensors:
         # Color sensor for line following or surface detection
         self.color_sensor = None
 
-        try:
-            if config.FRONT_DISTANCE_PORT:
-                self.front_distance = DistanceSensor(config.FRONT_DISTANCE_PORT)
-        except:
-            pass
+        # Use port references based on configuration
+        if config.FRONT_DISTANCE_PORT == 'A':
+            self.front_distance_port = port.A
+        elif config.FRONT_DISTANCE_PORT == 'B':
+            self.front_distance_port = port.B
+        else:
+            self.front_distance_port = port.A  # default
 
-        try:
-            if config.COLOR_SENSOR_PORT:
-                self.color_sensor = ColorSensor(config.COLOR_SENSOR_PORT)
-        except:
-            pass
+        if config.COLOR_SENSOR_PORT == 'B':
+            self.color_sensor_port = port.B
+        elif config.COLOR_SENSOR_PORT == 'A':
+            self.color_sensor_port = port.A
+        else:
+            self.color_sensor_port = port.B  # default
 
     def get_front_distance(self):
         """
         Get distance reading from front distance sensor.
 
         Returns:
-            float: Distance in cm, or None if no sensor
+            float: Distance in mm, or None if no sensor
         """
-        if self.front_distance:
-            try:
-                return self.front_distance.get_distance_cm()
-            except:
-                return None
-        return None
+        try:
+            return distance_sensor.distance(self.front_distance_port)
+        except:
+            return None
 
-    def is_obstacle_ahead(self, threshold_cm=30):
+    def is_obstacle_ahead(self, threshold_mm=250):
         """
         Check if there's an obstacle ahead.
 
         Args:
-            threshold_cm (float): Distance threshold in cm
+            threshold_mm (float): Distance threshold in mm
 
         Returns:
             bool: True if obstacle detected, False otherwise
         """
         distance = self.get_front_distance()
-        return distance is not None and distance < threshold_cm
+
+        return distance is not None and distance < threshold_mm
 
     def get_line_color(self):
         """
         Get color reading from color sensor (for line following).
 
         Returns:
-            str: Color name ('black', 'white', etc.), or None if no sensor
+            int: Color value, or None if no sensor
         """
-        if self.color_sensor:
-            try:
-                return self.color_sensor.get_color()
-            except:
-                return None
-        return None
+        try:
+            return color_sensor.color(self.color_sensor_port)
+        except:
+            return None
 
     def get_reflected_light(self):
         """
@@ -78,12 +79,10 @@ class CarSensors:
         Returns:
             int: Light intensity (0-100), where black lines give lower values
         """
-        if self.color_sensor:
-            try:
-                return self.color_sensor.get_reflected_light()
-            except:
-                return None
-        return None
+        try:
+            return color_sensor.reflection(self.color_sensor_port)
+        except:
+            return None
 
     def is_on_line(self, threshold=50):
         """
